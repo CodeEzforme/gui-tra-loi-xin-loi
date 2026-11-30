@@ -1,4 +1,4 @@
-import { createPlaylist } from './playlist.js?v=section-music-1';
+import { createPlaylist } from './playlist.js?v=autostart-2';
 
 (() => {
   'use strict';
@@ -82,29 +82,48 @@ import { createPlaylist } from './playlist.js?v=section-music-1';
   let manuallyPaused = false;
   let playbackActive = false;
   let resumeAfterHidden = false;
-  const playlist = createPlaylist(new Audio(), [
+  let needsAutoStart = true;
+  let playRequested = false;
+  const musicPrompt = document.getElementById('music-prompt');
+  const playlist = createPlaylist(document.getElementById('background-music'), [
     { src: './assets/music/loi-xin-loi-vung-ve.mp3', title: 'Lời Xin Lỗi Vụng Về — Quân A.P' },
     { src: './assets/music/don-gian-anh-yeu-em.mp3', title: 'Đơn Giản Anh Yêu Em — Hồ Quốc Việt' }
-  ], ({ playing, title, error, blocked }) => {
+  ], ({ playing, requested, pending, title, error, blocked }) => {
     playbackActive = playing;
+    playRequested = requested;
     autoplayBlocked = blocked;
+    if (playing) { needsAutoStart = false; musicPrompt.hidden = true; }
+    else if (blocked || error) musicPrompt.hidden = false;
     soundButton.setAttribute('aria-pressed', String(playing));
     soundButton.setAttribute('aria-label', `${playing ? 'Tắt' : 'Bật'} nhạc: ${title}`);
     soundButton.title = title;
-    document.getElementById('sound-label').textContent = blocked ? 'Chạm để bật nhạc' : error ? 'Thử bật lại nhạc' : playing ? 'Tắt nhạc' : 'Bật nhạc';
+    document.getElementById('sound-label').textContent = blocked ? 'Chạm để bật nhạc' : error ? 'Thử bật lại nhạc' : playing ? 'Tắt nhạc' : pending ? 'Đang mở nhạc…' : 'Bật nhạc';
   });
   soundButton.addEventListener('click', () => {
-    manuallyPaused = playbackActive;
+    manuallyPaused = playRequested;
+    if (manuallyPaused) musicPrompt.hidden = true;
     void playlist.toggle();
   });
+  document.getElementById('start-music').addEventListener('click', () => {
+    manuallyPaused = false;
+    void playlist.play();
+  });
   function resumeOnGesture(event) {
-    if (event.target.closest?.('#sound') || !autoplayBlocked || manuallyPaused || document.hidden) return;
+    if (event.target.closest?.('#sound, #start-music') || (!needsAutoStart && !autoplayBlocked) || manuallyPaused || document.hidden) return;
     void playlist.play();
   }
   // A tap or key press can unlock sound when the initial autoplay attempt is denied.
   document.addEventListener('click', resumeOnGesture, { capture: true });
   document.addEventListener('touchend', resumeOnGesture, { capture: true, passive: true });
   document.addEventListener('keydown', resumeOnGesture, { capture: true });
+  document.addEventListener('pointerdown', resumeOnGesture, { capture: true, passive: true });
+  // Scrolling alone does not unlock sound on every browser, but retry when it is allowed.
+  let scrollRetryAt = 0;
+  window.addEventListener('scroll', event => {
+    if (Date.now() - scrollRetryAt < 1200 || playRequested) return;
+    scrollRetryAt = Date.now();
+    resumeOnGesture(event);
+  }, { passive: true });
 
   let reachedQuietSection = false;
   function switchToQuietSong() {
