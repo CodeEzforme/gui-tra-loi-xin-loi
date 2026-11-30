@@ -1,4 +1,4 @@
-import { createPlaylist } from './playlist.js';
+import { createPlaylist } from './playlist.js?v=section-music-1';
 
 (() => {
   'use strict';
@@ -76,18 +76,69 @@ import { createPlaylist } from './playlist.js';
     document.getElementById('closing-response').textContent = 'Ừ, em cứ dành thời gian cho mình nhé. Anh tôn trọng điều đó. Khi em muốn nói chuyện, anh sẽ lắng nghe.';
   });
 
-  // Play the two songs in order, starting only after a deliberate tap.
+  // Each part of the letter has its own song. Browser autoplay policy is respected.
   const soundButton = document.getElementById('sound');
+  let autoplayBlocked = false;
+  let manuallyPaused = false;
+  let playbackActive = false;
+  let resumeAfterHidden = false;
   const playlist = createPlaylist(new Audio(), [
     { src: './assets/music/loi-xin-loi-vung-ve.mp3', title: 'Lời Xin Lỗi Vụng Về — Quân A.P' },
     { src: './assets/music/don-gian-anh-yeu-em.mp3', title: 'Đơn Giản Anh Yêu Em — Hồ Quốc Việt' }
-  ], ({ playing, title, error }) => {
+  ], ({ playing, title, error, blocked }) => {
+    playbackActive = playing;
+    autoplayBlocked = blocked;
     soundButton.setAttribute('aria-pressed', String(playing));
     soundButton.setAttribute('aria-label', `${playing ? 'Tắt' : 'Bật'} nhạc: ${title}`);
     soundButton.title = title;
-    document.getElementById('sound-label').textContent = error ? 'Thử bật lại nhạc' : playing ? 'Tắt nhạc' : 'Bật nhạc';
+    document.getElementById('sound-label').textContent = blocked ? 'Chạm để bật nhạc' : error ? 'Thử bật lại nhạc' : playing ? 'Tắt nhạc' : 'Bật nhạc';
   });
-  soundButton.addEventListener('click', () => { void playlist.toggle(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) playlist.stop(); });
+  soundButton.addEventListener('click', () => {
+    manuallyPaused = playbackActive;
+    void playlist.toggle();
+  });
+  function resumeOnGesture(event) {
+    if (event.target.closest?.('#sound') || !autoplayBlocked || manuallyPaused || document.hidden) return;
+    void playlist.play();
+  }
+  // A tap or key press can unlock sound when the initial autoplay attempt is denied.
+  document.addEventListener('click', resumeOnGesture, { capture: true });
+  document.addEventListener('touchend', resumeOnGesture, { capture: true, passive: true });
+  document.addEventListener('keydown', resumeOnGesture, { capture: true });
+
+  let reachedQuietSection = false;
+  function switchToQuietSong() {
+    if (reachedQuietSection) return;
+    reachedQuietSection = true;
+    const retryOnGesture = autoplayBlocked;
+    playlist.select(1);
+    // Keep the autoplay fallback armed after selecting a different song.
+    if (retryOnGesture && !manuallyPaused) autoplayBlocked = true;
+  }
+  const quietHeading = document.getElementById('little-title');
+  if ('IntersectionObserver' in window) {
+    const musicObserver = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) {
+        switchToQuietSong();
+        musicObserver.disconnect();
+      }
+    }, { rootMargin: '0px 0px -35% 0px', threshold: 0 });
+    musicObserver.observe(quietHeading);
+  } else {
+    const checkQuietSection = () => {
+      const bounds = quietHeading.getBoundingClientRect();
+      if (bounds.top < window.innerHeight * 0.65 && bounds.bottom > 0) {
+        switchToQuietSong();
+        window.removeEventListener('scroll', checkQuietSection);
+      }
+    };
+    window.addEventListener('scroll', checkQuietSection, { passive: true });
+    checkQuietSection();
+  }
+  void playlist.play();
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { resumeAfterHidden = playbackActive; playlist.stop(); }
+    else if (resumeAfterHidden && !manuallyPaused) { resumeAfterHidden = false; void playlist.play(); }
+  });
   window.addEventListener('pagehide', () => { playlist.stop(); clearInterval(petalTimer); });
 })();

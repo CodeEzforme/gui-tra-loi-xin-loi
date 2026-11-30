@@ -2,15 +2,15 @@ export function createPlaylist(audio, tracks, onChange) {
   let index = 0;
   let wanted = false;
   let version = 0;
-  audio.preload = 'none';
+  audio.preload = 'metadata';
   audio.volume = 0.55;
-  audio.loop = false;
-  const notify = (error = false) => onChange({ playing: wanted, title: tracks[index].title, error });
-  function stop(error = false) {
+  audio.loop = true;
+  const notify = (error = false, blocked = false) => onChange({ playing: wanted, title: tracks[index].title, error, blocked });
+  function stop(error = false, blocked = false) {
     wanted = false;
     version++;
     audio.pause();
-    notify(error);
+    notify(error, blocked);
   }
   async function play() {
     wanted = true;
@@ -21,15 +21,20 @@ export function createPlaylist(audio, tracks, onChange) {
       await audio.play();
       // A rejected older play request must not overwrite a newer pause or play.
       if (request !== version && !wanted) audio.pause();
-    } catch {
-      if (request === version) stop(true);
+    } catch (error) {
+      if (request === version) {
+        const blocked = error?.name === 'NotAllowedError';
+        stop(!blocked, blocked);
+      }
     }
   }
-  audio.addEventListener('ended', () => {
-    if (!wanted) return;
-    index = (index + 1) % tracks.length;
-    void play();
-  });
+  function select(nextIndex) {
+    if (nextIndex === index) return;
+    index = nextIndex;
+    // A section change selects its song even if autoplay was blocked or music was paused.
+    if (wanted) void play();
+    else { audio.src = tracks[index].src; notify(); }
+  }
   audio.addEventListener('error', () => { if (wanted) stop(true); });
-  return { toggle: () => wanted ? stop() : play(), stop };
+  return { toggle: () => wanted ? stop() : play(), stop, play, select };
 }
