@@ -1,3 +1,5 @@
+import { createPlaylist } from './playlist.js';
+
 (() => {
   'use strict';
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -74,47 +76,18 @@
     document.getElementById('closing-response').textContent = 'Ừ, em cứ dành thời gian cho mình nhé. Anh tôn trọng điều đó. Khi em muốn nói chuyện, anh sẽ lắng nghe.';
   });
 
-  // A quiet, original synthesized melody. Audio begins only after a deliberate tap.
+  // Play the two songs in order, starting only after a deliberate tap.
   const soundButton = document.getElementById('sound');
-  let context, master, playing = false, melodyTimer, nextNote = 0;
-  const notes = [261.63,329.63,392,523.25,440,392,329.63,293.66,261.63,329.63,349.23,440,392,329.63,293.66,261.63];
-  function playNote() {
-    if (!playing || !context) return;
-    const now = context.currentTime;
-    const frequency = notes[nextNote++ % notes.length];
-    [frequency, frequency / 2].forEach((hz, i) => {
-      const oscillator = context.createOscillator();
-      const envelope = context.createGain();
-      oscillator.type = 'sine'; oscillator.frequency.value = hz;
-      envelope.gain.setValueAtTime(0, now);
-      envelope.gain.linearRampToValueAtTime(i ? 0.055 : 0.13, now + 0.035);
-      envelope.gain.exponentialRampToValueAtTime(0.001, now + 2.4);
-      oscillator.connect(envelope).connect(master);
-      oscillator.start(now); oscillator.stop(now + 2.5);
-      oscillator.onended = () => { oscillator.disconnect(); envelope.disconnect(); };
-    });
-  }
-  function stopMusic() {
-    playing = false; clearInterval(melodyTimer);
-    if (master) { master.gain.cancelScheduledValues(context.currentTime); master.gain.setTargetAtTime(0, context.currentTime, 0.1); }
-    soundButton.setAttribute('aria-pressed', 'false');
-    document.getElementById('sound-label').textContent = 'Bật giai điệu';
-  }
-  soundButton.addEventListener('click', async () => {
-    if (playing) { stopMusic(); return; }
-    try {
-      const Audio = window.AudioContext || window.webkitAudioContext;
-      if (!Audio) throw new Error('Audio unavailable');
-      context ||= new Audio();
-      if (!master) { master = context.createGain(); master.connect(context.destination); }
-      await context.resume();
-      master.gain.cancelScheduledValues(context.currentTime);
-      master.gain.setTargetAtTime(0.6, context.currentTime, 0.2);
-      playing = true; playNote(); melodyTimer = setInterval(playNote, 850);
-      soundButton.setAttribute('aria-pressed', 'true');
-      document.getElementById('sound-label').textContent = 'Tắt giai điệu';
-    } catch { document.getElementById('sound-label').textContent = 'Chưa bật được nhạc'; }
+  const playlist = createPlaylist(new Audio(), [
+    { src: './assets/music/loi-xin-loi-vung-ve.mp3', title: 'Lời Xin Lỗi Vụng Về — Quân A.P' },
+    { src: './assets/music/don-gian-anh-yeu-em.mp3', title: 'Đơn Giản Anh Yêu Em — Hồ Quốc Việt' }
+  ], ({ playing, title, error }) => {
+    soundButton.setAttribute('aria-pressed', String(playing));
+    soundButton.setAttribute('aria-label', `${playing ? 'Tắt' : 'Bật'} nhạc: ${title}`);
+    soundButton.title = title;
+    document.getElementById('sound-label').textContent = error ? 'Thử bật lại nhạc' : playing ? 'Tắt nhạc' : 'Bật nhạc';
   });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) stopMusic(); });
-  window.addEventListener('pagehide', () => { stopMusic(); clearInterval(petalTimer); });
+  soundButton.addEventListener('click', () => { void playlist.toggle(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) playlist.stop(); });
+  window.addEventListener('pagehide', () => { playlist.stop(); clearInterval(petalTimer); });
 })();
